@@ -594,5 +594,7 @@ public class SecureSettingsValidators {
         VALIDATORS.put(Secure.DESKTOP_EFFECTS_BLUR_LEVEL, new InclusiveIntegerRangeValidator(0, 2));
         VALIDATORS.put(Secure.DESKTOP_EFFECTS_CAMERA_FRAMING, BOOLEAN_VALIDATOR);
         VALIDATORS.put(Secure.LIGHT_ANIMATION_FAVORITE_MESSAGES_ENABLED, BOOLEAN_VALIDATOR);
+        VALIDATORS.put(Secure.BUTTON_BACKLIGHT_TIMEOUT, NON_NEGATIVE_INTEGER_VALIDATOR);
+        VALIDATORS.put(Secure.BUTTON_BRIGHTNESS, new InclusiveFloatRangeValidator(0, 1));
     }
 }
